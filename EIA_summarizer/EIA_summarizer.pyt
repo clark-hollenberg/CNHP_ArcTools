@@ -254,8 +254,8 @@ class ProcessTableToEIA(object):
             print(self.eia_df['landscape_context'])
 
             self.eia_df['landscape_context_auto']= (
-                                                "EIA Landscape Rank = " + self.eia_df['land_rank'] + ';'
-                                                + ' ' + "Metrics: " +
+                                                "EIA Landscape Rank = " + self.eia_df['land_rank'] + " (" + self.eia_df['land_score'] + "); "
+                                                + "Metrics: " +
                                                 "L1A: " + self.eia_df['L1'].map(L1_dict).fillna('')  + '; ' +
                                                 "L2: " + self.eia_df['L2'].map(L2_dict).fillna('') + '; ' +
                                                 "B1: " + self.eia_df['B1'].map(B1_dict).fillna('') + '; ' +
@@ -296,8 +296,8 @@ class ProcessTableToEIA(object):
 
 
 
-            self.eia_df['condition_auto'] = ("EIA Condition Rank = " + self.eia_df['condition_rank'] + ';' # this references the pre-calculated Condition Rank and will need to be replace with COE_Rank.
-                                            + ' ' + "Metrics: " +
+            self.eia_df['condition_auto'] = ("EIA Condition Rank = " + self.eia_df['condition_rank'] + " (" + self.eia_df['condition_score'] + "); "
+                                            + "Metrics: " +
                                             "V1: " + self.eia_df['V1'].map(V1_dict).fillna('') + '; ' +
                                             "V2: " + self.eia_df['V2'].map(V2_dict).fillna('') + '; ' +
                                             "V3: " + self.eia_df['V3'].map(V3_dict).fillna('') + '; ' +
