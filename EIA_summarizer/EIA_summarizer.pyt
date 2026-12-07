@@ -154,7 +154,7 @@ class ProcessTableToEIA(object):
                 if pd.isna(eia_row['V5']) or pd.isna(eia_row['V6']):
                     v = (eia_row['V1'] + eia_row['V2'] + eia_row['V3'] + eia_row['V4'])/4
                 else:
-                    v = (eia_row['V1'] + eia_row['V2'] + eia_row['V3'] + eia_row['V4'] + eia_row['V5'] + eia_row['V6'])/6
+                    v = (eia_row['V1'] + eia_row['V2'] + eia_row['V3'] + eia_row['V4'] + 0.5*eia_row['V5'] + 0.5*eia_row['V6'])/5 # updated weights of V5/V6 to 0.5
 
                 h = (eia_row['H1_metrics'] + eia_row['H2_Hydroperiod'] + eia_row['H3'])/3
 
@@ -180,7 +180,7 @@ class ProcessTableToEIA(object):
                     elif eia_row['d_size_rating_id'] == 3:
                         eo_score = eia_score - 0.25
                     elif eia_row['d_size_rating_id'] == 4:
-                        eo_score = eia_score + 0.25
+                        eo_score = eia_score # updated B size-rank to be neutral
                         if eo_score > 5:
                             eo_score = 5
                     elif eia_row['d_size_rating_id'] == 5:
@@ -188,7 +188,11 @@ class ProcessTableToEIA(object):
                         if eo_score > 5:
                             eo_score = 5
                 
-                else:   # if no size ranking
+                #else:   # if no size ranking in table - try to use Z1/Z2 size from the EIA
+                    
+                    #Z1Marsh	Z1Playa	Z1Riparian
+
+                else:
                     eo_score=pd.NA
                 return pd.Series([land_score, condition_score, eia_score, eo_score],
                                         index=["land_score", "condition_score", "eia_score", "eo_score"]) 
@@ -292,9 +296,7 @@ class ProcessTableToEIA(object):
 
 
 
-
-
-            self.eia_df['condition_auto'] = ("EIA Condition Rank = " + self.eia_df['condition_rank'] + ';' #this references the pre-calculated Condition Rank and will need to be replace with COE_Rank.
+            self.eia_df['condition_auto'] = ("EIA Condition Rank = " + self.eia_df['condition_rank'] + ';' # this references the pre-calculated Condition Rank and will need to be replace with COE_Rank.
                                             + ' ' + "Metrics: " +
                                             "V1: " + self.eia_df['V1'].map(V1_dict).fillna('') + '; ' +
                                             "V2: " + self.eia_df['V2'].map(V2_dict).fillna('') + '; ' +
@@ -311,6 +313,7 @@ class ProcessTableToEIA(object):
                                             water_source
             )
 
+            # self.eia_df['size_auto'] = ("EIA Size Rank = " + self.eia_df['size_rank'] + ';
 
     def execute(self, parameters, messages):
         try:
@@ -344,7 +347,7 @@ class ProcessTableToEIA(object):
             # Convert to NumPy record array
             out_array = np.rec.fromrecords(self.eia_df.to_numpy(), names=list(self.eia_df.columns))
             # filter to necessary rows
-            out_array = out_array[["globalid", "land_rank", "condition_rank", "eo_rank",
+            out_array = out_array[["globalid", "eo_rank", "eo_score", "land_rank", "land_score", "condition_rank", "condition_score"
                        "landscape_context_comm", "landscape_context_auto", "condition_EIAcomment", "condition_auto"]]
             
             # Delete output table if exists
