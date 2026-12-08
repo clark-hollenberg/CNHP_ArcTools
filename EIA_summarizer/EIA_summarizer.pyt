@@ -120,7 +120,9 @@ class ProcessTableToEIA(object):
 
             eia_cols = ['L1', 'L2', 'B1', 'B2', 'B3a', 'B3b',
                                 'V1', 'V2', 'V3', 'V4herb', 'V4woody', 'V5', 'V6',
-                                'H1_metrics', 'H2_Hydroperiod', 'H3Marsh', 'H3Playa', 'H3Riverine','S1_substrate', 'S2_surfacewater', 'S3_algalgrowth', 'd_size_rating_id']
+                                'H1_metrics', 'H2_Hydroperiod', 'H3Marsh', 'H3Playa', 'H3Riverine', 
+                                'S1_substrate', 'S2_surfacewater', 'S3_algalgrowth', 
+                                'd_size_rating_id', 'Z1Marsh', 'Z1Playa', 'Z1Riparian']
             
             self.eia_df[eia_cols] = self.eia_df[eia_cols].apply(convert_to_score)
 
@@ -131,6 +133,10 @@ class ProcessTableToEIA(object):
             # compress V4_columns
             v4_cols = ['V4herb', 'V4woody']
             self.eia_df["V4"] = self.eia_df[v4_cols].bfill(axis=1).iloc[:, 0]
+
+            # compress Z1 colums
+            z1_cols = ['Z1Marsh', 'Z1Playa', 'Z1Riparian']
+            self.eia_df["Z1"] = self.eia_df[z1_cols].bfill(axis=1).iloc[:, 0]
 
             eia_cols_req = ['L1', 'L2', 'B1', 'B2', 'B3a', 'B3b',
                                 'V1', 'V2', 'V3', 'V4',
@@ -172,32 +178,23 @@ class ProcessTableToEIA(object):
                 eia_score = land_score * 0.3 + condition_score * 0.7
 
                 ####### calculate EO score
-                eo_score = eia_score
-                # # Adjust EIA Rank based on Z1 Size
-                if pd.notna(eia_row['d_size_rating_id']):
-                    if eia_row['d_size_rating_id'] == 1:
-                        eo_score = eia_score - 0.5
-                    elif eia_row['d_size_rating_id'] == 3:
-                        eo_score = eia_score - 0.25
-                    elif eia_row['d_size_rating_id'] == 4:
-                        eo_score = eia_score # updated B size-rank to be neutral
-                        if eo_score > 5:
-                            eo_score = 5
-                    elif eia_row['d_size_rating_id'] == 5:
-                        eo_score = eia_score + 0.5
-                        if eo_score > 5:
-                            eo_score = 5
-                
-                #else:   # if no size ranking in table - try to use Z1/Z2 size from the EIA
-                    
-                    #Z1Marsh	Z1Playa	Z1Riparian
+                # Size adjustment by rating (5=A, 4=B, 3=C, 2=C-, 1=D)
+                SIZE_ADJUST = {5: 0.5, 4: 0.0, 3: -0.25, 2: 0.0, 1: -0.5}
 
+                # Use Z1 if it has a value, otherwise use the existing size rating
+                size_score = eia_row['Z1'] if pd.notna(eia_row['Z1']) else eia_row['d_size_rating_id']
+
+                if pd.isna(size_score) or pd.isna(eia_score):
+                    eo_score = pd.NA
                 else:
-                    eo_score=pd.NA
-                return pd.Series([land_score, condition_score, eia_score, eo_score],
-                                        index=["land_score", "condition_score", "eia_score", "eo_score"]) 
+                    eo_score = min(eia_score + SIZE_ADJUST.get(int(size_score), 0), 5)
 
-            self.eia_df[["land_score", "condition_score", "eia_score", "eo_score"]] = (
+
+                return pd.Series([land_score, condition_score, eia_score, size_score, eo_score],
+                                        index=["land_score", "condition_score", "eia_score", "size_score", "eo_score"]) 
+
+            # calculate scores
+            self.eia_df[["land_score", "condition_score", "eia_score", "size_score", "eo_score"]] = (
                 self.eia_df.apply(compute_scores, axis=1)
             )
 
@@ -214,7 +211,7 @@ class ProcessTableToEIA(object):
                         return 'D'
                 return pd.NA
 
-            for col in ["land_score", "condition_score", "eia_score", "eo_score"]:
+            for col in ["land_score", "condition_score", "eia_score", "size_score", "eo_score"]:
                 out_col = col[:-5] + "rank"
                 self.eia_df[out_col] = self.eia_df[col].apply(scores_to_grades)
 
@@ -228,7 +225,7 @@ class ProcessTableToEIA(object):
                 return mapping_dict
 
             # Create mapping dictionaries
-            L1_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'L1A'], 'EIA_Value', 'Description')
+            L1A_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'L1A'], 'EIA_Value', 'Description')
             L2_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'L2'], 'EIA_Value', 'Description')
             B1_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'B1'], 'EIA_Value', 'Description')
             B2_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'B2'], 'EIA_Value', 'Description')
@@ -240,21 +237,23 @@ class ProcessTableToEIA(object):
             V4_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'V4'], 'EIA_Value', 'Description')
             V5_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'V5'], 'EIA_Value', 'Description')
             V6_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'V6'], 'EIA_Value', 'Description')
-            H1m_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'H1'], 'EIA_Value', 'Description')
+            H1_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'H1'], 'EIA_Value', 'Description')
             H2_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'H2'], 'EIA_Value', 'Description')
-            H3_dictAll = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'H3'], 'EIA_Value', 'Description')
+            H3_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'H3'], 'EIA_Value', 'Description')
             S1_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'S1'], 'EIA_Value', 'Description')
             S2_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'S2'], 'EIA_Value', 'Description')
             S3_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'S3'], 'EIA_Value', 'Description')
-
-            landscape_comm_cols = ['BufferComments', 'Landscapecomments']
+            Z1Marsh_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'Z1Marsh'], 'EIA_Value', 'Description')
+            Z1Playa_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'Z1Playa'], 'EIA_Value', 'Description')
+            Z1Riparian_dict = create_mapping_dict(self.desc_df[self.desc_df['Field'] == 'Z1Riparian'], 'EIA_Value', 'Description')
 
             # Create Landscape Context description
+            landscape_comm_cols = ['BufferComments', 'Landscapecomments']
             self.eia_df['landscape_context_comm'] = (self.eia_df[landscape_comm_cols].apply(lambda r: ' '.join(r.dropna()), axis=1).str.strip())
             print(self.eia_df['landscape_context'])
 
-            self.eia_df['landscape_context_auto']= (
-                                                "EIA Landscape Rank = " + self.eia_df['land_rank'] + " (" + self.eia_df['land_score'] + "); "
+            self.eia_df['landscape_context_auto'] = (
+                                                "EIA Landscape Rank = " + self.eia_df['land_rank'] + " (" + self.eia_df['land_score'].map('{:.1f}'.format) + "); "
                                                 + "Metrics: " +
                                                 "L1A: " + self.eia_df['L1'].map(L1_dict).fillna('')  + '; ' +
                                                 "L2: " + self.eia_df['L2'].map(L2_dict).fillna('') + '; ' +
@@ -265,11 +264,7 @@ class ProcessTableToEIA(object):
                                                 )
 
 
-            self.eia_df["H1_sources"] = (
-                self.eia_df["H1_sources"]
-                .str.replace("_", " ", regex=False)
-                .str.replace(r",\s*", ", ", regex=True)
-            )
+            
 
             # Create Condition of EO description
 
@@ -287,6 +282,12 @@ class ProcessTableToEIA(object):
                 .apply(lambda r: ' '.join(r.dropna().str.strip()), axis=1)
             )
 
+            self.eia_df["H1_sources"] = (
+                            self.eia_df["H1_sources"]
+                            .str.replace("_", " ", regex=False)
+                            .str.replace(r",\s*", ", ", regex=True)
+                        )
+            
             h1 = self.eia_df["H1_sources"].astype("string").str.strip()
             h1 = h1.where(h1.notna() & (h1 != ""), "")
 
@@ -296,8 +297,9 @@ class ProcessTableToEIA(object):
 
 
 
-            self.eia_df['condition_auto'] = ("EIA Condition Rank = " + self.eia_df['condition_rank'] + " (" + self.eia_df['condition_score'] + "); "
-                                            + "Metrics: " +
+            self.eia_df['condition_auto'] = ("EIA Condition Rank = " + self.eia_df['condition_rank'] + 
+                                             " (" + self.eia_df['condition_score'].map('{:.1f}'.format) + "); " +
+                                            "Metrics: " +
                                             "V1: " + self.eia_df['V1'].map(V1_dict).fillna('') + '; ' +
                                             "V2: " + self.eia_df['V2'].map(V2_dict).fillna('') + '; ' +
                                             "V3: " + self.eia_df['V3'].map(V3_dict).fillna('') + '; ' +
@@ -313,7 +315,14 @@ class ProcessTableToEIA(object):
                                             water_source
             )
 
-            # self.eia_df['size_auto'] = ("EIA Size Rank = " + self.eia_df['size_rank'] + ';
+            # Create Size of EO description
+            if pd.notna(self.eia_df['Z1']):
+                self.eia_df['size_auto'] = ("EIA rank specs used for " + self.eia_df['Zhydrologicsystem'] + " systems: " +
+                                                self.eia_df['Z1'].map(Z1_dict)
+                ) # Claude - change this to use the appropriate Z1 mapping based on system type (Z1Marsh, Z1Playa, Z1Riparian). only one column will be not null
+
+            else: 
+                self.eia_df['size_auto'] = pd.NA
 
     def execute(self, parameters, messages):
         try:
@@ -347,7 +356,7 @@ class ProcessTableToEIA(object):
             # Convert to NumPy record array
             out_array = np.rec.fromrecords(self.eia_df.to_numpy(), names=list(self.eia_df.columns))
             # filter to necessary rows
-            out_array = out_array[["globalid", "eo_rank", "eo_score", "land_rank", "land_score", "condition_rank", "condition_score"
+            out_array = out_array[["globalid", "eo_rank", "eo_score", "land_rank", "land_score", "condition_rank", "condition_score", 
                        "landscape_context_comm", "landscape_context_auto", "condition_EIAcomment", "condition_auto"]]
             
             # Delete output table if exists
